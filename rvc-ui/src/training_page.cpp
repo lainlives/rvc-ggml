@@ -453,10 +453,12 @@ void TrainingPage::populate_models() {
 
     sync_config();
 
-    if (paths::tool(QStringLiteral("rvc-prep")).isEmpty()) {
-        log(QStringLiteral("[warning] rvc-prep was not found (set RVC_TOOLS_DIR)."));
+    const paths::ToolCommand prep_tool = paths::tool_command(QStringLiteral("rvc-prep"));
+    const paths::ToolCommand train_tool = paths::tool_command(QStringLiteral("rvc-train"));
+    if (!prep_tool.ok()) {
+        log(QStringLiteral("[warning] rvc-prep / rvc-tools was not found (set RVC_TOOLS_DIR)."));
     }
-    if (paths::tool(QStringLiteral("rvc-train")).isEmpty()) {
+    if (!train_tool.ok()) {
         log(QStringLiteral("[warning] rvc-train was not found (set RVC_TOOLS_DIR)."));
     }
     log(QStringLiteral("Repository root: %1").arg(root.isEmpty() ? QStringLiteral("<not found>") : root));
@@ -647,7 +649,7 @@ void TrainingPage::run_process(const QString& program, const QStringList& args, 
 }
 
 void TrainingPage::run_prep() {
-    const QString tool = paths::tool(QStringLiteral("rvc-prep"));
+    const paths::ToolCommand tool = paths::tool_command(QStringLiteral("rvc-prep"));
     const QString input = input_edit_->text().trimmed();
     if (input.isEmpty() || !QDir(input).exists()) {
         prep_status_->setText(QStringLiteral("Pick an audio folder first"));
@@ -673,11 +675,11 @@ void TrainingPage::run_prep() {
          << QStringLiteral("--hubert") << prep_extractor_combo_->currentData().toString()
          << QStringLiteral("--rmvpe") << prep_f0_combo_->currentData().toString()
          << QStringLiteral("--device") << prep_device_combo_->currentData().toString();
-    run_process(tool, args, prep_status_, prep_run_, QStringLiteral("Preprocessing..."));
+    run_process(tool.program, tool.prefix + args, prep_status_, prep_run_, QStringLiteral("Preprocessing..."));
 }
 
 void TrainingPage::run_train() {
-    const QString tool = paths::tool(QStringLiteral("rvc-train"));
+    const paths::ToolCommand tool = paths::tool_command(QStringLiteral("rvc-train"));
     const bool scratch = mode_combo_->currentData().toBool();
     if (config_path().isEmpty() || !QFileInfo::exists(config_path())) {
         train_status_->setText(QStringLiteral("Pick a training config first"));
@@ -723,7 +725,7 @@ void TrainingPage::run_train() {
         args << QStringLiteral("--resume") << resume;
     }
 
-    run_process(tool, args, train_status_, train_run_, QStringLiteral("Training..."),
+    run_process(tool.program, tool.prefix + args, train_status_, train_run_, QStringLiteral("Training..."),
                 [this](bool ok) {
                     refresh_export_sources();
                     if (ok) {
@@ -734,7 +736,7 @@ void TrainingPage::run_train() {
 }
 
 void TrainingPage::run_export() {
-    const QString tool = paths::tool(QStringLiteral("rvc-train"));
+    const paths::ToolCommand tool = paths::tool_command(QStringLiteral("rvc-train"));
     const QString ckpt = ckpt_combo_->currentData().toString();
     const QString target = export_edit_->text().trimmed();
     if (ckpt.isEmpty() || !QFileInfo::exists(ckpt)) {
@@ -753,6 +755,7 @@ void TrainingPage::run_export() {
     }
     QDir().mkpath(QFileInfo(target).absolutePath());
 
-    run_process(tool, {QStringLiteral("--export-gguf"), ckpt, QStringLiteral("--out"), target},
+    run_process(tool.program, tool.prefix + QStringList{QStringLiteral("--export-gguf"), ckpt,
+                                                        QStringLiteral("--out"), target},
                 export_status_, export_run_, QStringLiteral("Exporting..."));
 }

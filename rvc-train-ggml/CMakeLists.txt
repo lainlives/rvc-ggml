@@ -78,9 +78,10 @@ else()
     message(WARNING "rvc-sep-ggml not found at ${RVCTRAIN_RVCSEP_DIR}; skipping the separator CLI")
 endif()
 
-# ------------------------------------------------------------------ rvc-prep (preprocessing, ggml Vulkan)
-add_executable(rvc-prep
-    src/main_prep.cpp
+# ------------------------------------------------------------------ rvc-prep core library
+# The preprocessing implementation lives in a static library so the top-level
+# multicall build (-DRVC_MULTICALL=ON) can link it into rvc-tools as well.
+add_library(rvc_prep_core STATIC
     src/cli/prep_wizard.cpp
     src/common/json.cpp
     src/export/gguf_writer.cpp
@@ -98,12 +99,25 @@ add_executable(rvc-prep
     src/prep/slicer.cpp
     src/prep/spec.cpp
 )
-target_include_directories(rvc-prep PRIVATE src)
-target_link_libraries(rvc-prep PRIVATE rvc_core)
+target_include_directories(rvc_prep_core PUBLIC src)
+target_link_libraries(rvc_prep_core PUBLIC rvc_core)
 if(MSVC)
-    target_compile_options(rvc-prep PRIVATE /W4)
-    # Static CRT consistent with RVC-GGML/ggml (otherwise mixing MT/MD causes LNK2038)
-    set_property(TARGET rvc-prep PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+    target_compile_options(rvc_prep_core PRIVATE /W4)
+    set_property(TARGET rvc_prep_core PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+endif()
+
+# ------------------------------------------------------------------ rvc-prep CLI (ggml Vulkan)
+# Can be disabled when the top-level multicall build provides rvc-prep as
+# "rvc-tools prep".
+option(RVCT_BUILD_PREP_CLI "Build the rvc-prep preprocessing CLI" ON)
+if(RVCT_BUILD_PREP_CLI)
+    add_executable(rvc-prep src/main_prep.cpp)
+    target_link_libraries(rvc-prep PRIVATE rvc_prep_core)
+    if(MSVC)
+        target_compile_options(rvc-prep PRIVATE /W4)
+        # Static CRT consistent with RVC-GGML/ggml (otherwise mixing MT/MD causes LNK2038)
+        set_property(TARGET rvc-prep PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+    endif()
 endif()
 
 # ------------------------------------------------------------------ rvc-train (training, traincpp Vulkan)

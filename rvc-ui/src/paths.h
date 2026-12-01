@@ -76,6 +76,52 @@ inline QString tool(const QString& base) {
     return QFileInfo::exists(p) ? p : QString();
 }
 
+// A resolved tool invocation: the executable plus any leading arguments.
+// Individual executables resolve to themselves with an empty prefix; the
+// multicall "rvc-tools" binary (top-level build with -DRVC_MULTICALL=ON)
+// resolves to "rvc-tools" + the tool's subcommand.
+struct ToolCommand {
+    QString program;
+    QStringList prefix;
+    bool ok() const { return !program.isEmpty(); }
+};
+
+// Subcommand of the rvc-tools multicall binary for a tool name, when embeddable.
+inline QString multicall_subcommand(const QString& base) {
+    if (base == QStringLiteral("RVC-GGML")) return QStringLiteral("infer");
+    if (base == QStringLiteral("rvc-sep")) return QStringLiteral("sep");
+    if (base == QStringLiteral("rvc-prep")) return QStringLiteral("prep");
+    if (base == QStringLiteral("rvc-train")) return QStringLiteral("train");
+    return {};
+}
+
+// Resolve `base` (e.g. "rvc-sep") to a runnable command: the individual
+// executable when present, otherwise the rvc-tools multicall binary.
+inline ToolCommand tool_command(const QString& base) {
+    const QString direct = tool(base);
+    if (!direct.isEmpty()) {
+        return {direct, {}};
+    }
+    const QString sub = multicall_subcommand(base);
+    if (!sub.isEmpty()) {
+        const QString multi = tool(QStringLiteral("rvc-tools"));
+        if (!multi.isEmpty()) {
+            return {multi, QStringList{sub}};
+        }
+    }
+    return {};
+}
+
+// Human-readable form for logs: "/path/rvc-tools sep" or "/path/rvc-sep".
+inline QString display(const ToolCommand& cmd) {
+    if (!cmd.ok()) {
+        return QStringLiteral("<missing>");
+    }
+    return cmd.prefix.isEmpty()
+               ? cmd.program
+               : cmd.program + QLatin1Char(' ') + cmd.prefix.join(QLatin1Char(' '));
+}
+
 // .gguf files directly inside `dir`, sorted by name.
 inline QStringList gguf_files(const QString& dir) {
     QStringList out;

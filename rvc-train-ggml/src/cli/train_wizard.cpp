@@ -270,23 +270,45 @@ std::string join_simple(const std::string& dir, const std::string& name) {
 
 #ifdef _WIN32
 constexpr const char* kPrepExeName = "rvc-prep.exe";
+constexpr const char* kToolsExeName = "rvc-tools.exe";
 #else
 constexpr const char* kPrepExeName = "rvc-prep";
+constexpr const char* kToolsExeName = "rvc-tools";
 #endif
 
-// M8-1b: locate the rvc-prep executable - prefer this exe's directory, then the working directory; return empty if not found.
-std::string find_rvc_prep_exe(std::ostream& out) {
+// M8-1b: how to run preprocessing. Multicall builds (-DRVC_MULTICALL=ON at the
+// repository root) replace rvc-prep with "rvc-tools prep".
+struct PrepCommand {
+    std::string exe;
+    std::string subcommand;  // empty for standalone rvc-prep, "prep" for rvc-tools
+    bool found() const { return !exe.empty(); }
+};
+
+// Locate the preprocessing command - prefer rvc-prep, then the rvc-tools multicall
+// binary; each is tried next to this executable first, then in the working directory.
+PrepCommand find_rvc_prep_command(std::ostream& out) {
     std::error_code ec;
-    const std::string candidates[2] = {
-        join_simple(current_exe_dir(), kPrepExeName),
+    const std::string dir = current_exe_dir();
+    const std::string prep[2] = {
+        join_simple(dir, kPrepExeName),
         std::string(kPrepExeName),
     };
-    for (const std::string& c : candidates) {
+    for (const std::string& c : prep) {
         if (std::filesystem::is_regular_file(c, ec)) {
-            return c;
+            return {c, ""};
         }
     }
-    out << "  " << kPrepExeName << " not found (tried this program's directory and the current directory).\n";
+    const std::string tools[2] = {
+        join_simple(dir, kToolsExeName),
+        std::string(kToolsExeName),
+    };
+    for (const std::string& c : tools) {
+        if (std::filesystem::is_regular_file(c, ec)) {
+            return {c, "prep"};
+        }
+    }
+    out << "  " << kPrepExeName << " (" << kToolsExeName
+        << " prep) not found (tried this program's directory and the current directory).\n";
     return {};
 }
 
@@ -334,13 +356,18 @@ std::string find_latest_checkpoint(const std::string& out_dir) {
 // Windows: CreateProcessW (avoids cmd quote-parsing issues and natively supports non-ASCII paths); POSIX: std::system.
 // inherits the console for live output.
 // success requires exit code 0 and a dataset.json appearing in the cache.
-bool run_prep_subprocess(const std::string& exe, const std::string& input, int sr,
+bool run_prep_subprocess(const std::string& exe, const std::string& subcommand,
+                         const std::string& input, int sr,
                          const std::string& version, const std::string& rmvpe,
                          const std::string& hubert, const std::string& exp_dir,
                          std::string* err) {
-    std::string cmd = quoted_arg(exe) + " --input " + quoted_arg(input) + " --sr " +
-                      std::to_string(sr) + " --version " + version + " --exp " +
-                      quoted_arg(exp_dir);
+    std::string cmd = quoted_arg(exe);
+    if (!subcommand.empty()) {
+        cmd += " " + subcommand;
+    }
+    cmd += " --input " + quoted_arg(input) + " --sr " +
+           std::to_string(sr) + " --version " + version + " --exp " +
+           quoted_arg(exp_dir);
     if (!rmvpe.empty()) {
         cmd += " --rmvpe " + quoted_arg(rmvpe);
     }
@@ -475,10 +502,10 @@ bool run_train_wizard(std::istream& in, std::ostream& out, TrainerConfig* cfg, s
             }
             return false;
         }
-        const std::string exe = find_rvc_prep_exe(out);
-        if (exe.empty()) {
+        const PrepCommand prep_cmd = find_rvc_prep_command(out);
+        if (!prep_cmd.found()) {
             if (err != nullptr) {
-                *err = "rvc-prep.exe not found; run it manually (or put it in this program's directory and retry):\n"
+                *err = "rvc-prep (or rvc-tools) not found; run preprocessing manually (or put the executable in this program's directory and retry):\n"
                        "  rvc-prep --input \"" + input_dir + "\" --sr " + std::to_string(sr) +
                        " --version " + version + " --exp \"" + exp_out + "\"" +
                        (rmvpe.empty() ? "" : " --rmvpe \"" + rmvpe + "\"") +
@@ -487,7 +514,8 @@ bool run_train_wizard(std::istream& in, std::ostream& out, TrainerConfig* cfg, s
             return false;
         }
         std::string perr;
-        if (!run_prep_subprocess(exe, input_dir, sr, version, rmvpe, hubert, exp_out, &perr)) {
+        if (!run_prep_subprocess(prep_cmd.exe, prep_cmd.subcommand, input_dir, sr, version, rmvpe,
+                                 hubert, exp_out, &perr)) {
             if (err != nullptr) {
                 *err = perr;
             }

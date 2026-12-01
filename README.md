@@ -11,10 +11,12 @@ A pure C++ / [ggml](https://github.com/ggml-org/ggml) implementation of [RVC (Re
 ## Repository structure
 
 ```
+├── CMakeLists.txt     top-level build: every component, one bin/ (-DRVC_MULTICALL=ON for rvc-tools)
 ├── rvc-ggml/          inference (RVC-GGML.exe + Python model-conversion scripts)
 ├── rvc-sep-ggml/      Roformer source separation (rvc-sep.exe; adapted from BSRoformer.cpp)
 ├── rvc-train-ggml/    training (rvc-prep.exe preprocessing + rvc-train.exe training/export)
-├── rvc-ui/            Qt6 desktop UI (song cover; multi-step/training tabs planned)
+├── rvc-tools/         multicall binary source (rvc-tools: infer / sep / prep subcommands)
+├── rvc-ui/            Qt6 desktop UI
 └── third_party/
     └── train.cpp/     training library (git submodule)
 ```
@@ -26,13 +28,59 @@ A pure C++ / [ggml](https://github.com/ggml-org/ggml) implementation of [RVC (Re
 - [Vulkan SDK](https://vulkan.lunarg.com/) (including glslc; without it the build automatically falls back to pure CPU)
 - A GPU supporting Vulkan 1.2 (4 GB of VRAM/shared memory as a starting point); with no GPU the CPU backend can be used
 
-## Build
+## Build (complete project — top level)
 
-```powershell
+The repository root builds everything and collects the binaries in `<build>/bin`:
+
+```bash
 git clone --recursive https://github.com/Chui-Las/RVC-GGML.git RVC-GGML
 cd RVC-GGML
 
-# Training side (cascade-builds rvc-prep / rvc-train / RVC-GGML)
+cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+cmake --build build -j
+# build/bin/: RVC-GGML, rvc-sep, rvc-prep, rvc-train, rvc-ui
+```
+
+Windows (from a Developer prompt) uses the same commands; Vulkan is detected
+automatically, add `-DRVC_VULKAN=OFF -DTRC_VULKAN=OFF` for a CPU-only build.
+
+| Option | Default | Meaning |
+|---|---|---|
+| `RVC_BUILD_TRAIN` | `ON` | include `rvc-train-ggml` (preprocessing + training); `OFF` skips it and the `train.cpp` submodule |
+| `RVC_BUILD_UI` | `ON` | include the Qt6 UI; skipped with a warning when Qt6 Widgets is missing |
+| `RVC_MULTICALL` | `OFF` | build one `rvc-tools` binary with `infer` / `sep` / `prep` subcommands instead of the three individual CLIs (see below) |
+| `RVC_VULKAN` / `RVC_CUDA` | `ON` / `OFF` | ggml backends (`TRC_VULKAN` selects train.cpp's backend) |
+| `RVC_GGML_DIR` | — | local ggml checkout instead of FetchContent v0.23.0 + the repository patch |
+
+### Single-binary tools (`-DRVC_MULTICALL=ON`)
+
+Builds **`rvc-tools`**, one executable that contains the ggml-based tools:
+
+```
+rvc-tools infer ...   # == RVC-GGML  (inference, model conversion, self-tests)
+rvc-tools sep ...     # == rvc-sep   (Roformer separation)
+rvc-tools prep ...    # == rvc-prep  (training-data preprocessing)
+rvc-tools train ...   # forwards to the separate rvc-train executable
+```
+
+`rvc-train` intentionally stays a separate executable: project rule R28 keeps the
+two Vulkan backends (ggml and traincpp) out of a single process, so `rvc-tools
+train` launches the sibling `rvc-train` as a subprocess. `rvc-tools` also routes
+on its own file name (busybox style), so a copy or symlink named `RVC-GGML`,
+`rvc-sep` or `rvc-prep` works without a subcommand. The Qt UI resolves the
+individual executables first and falls back to `rvc-tools` + subcommand, so a
+`bin/` that only contains `rvc-tools` and `rvc-train` is enough for it.
+
+Switching `RVC_MULTICALL` in an existing build directory leaves the previously
+built executables in `bin/` (CMake does not delete outputs of removed targets);
+use a fresh build directory for a clean single-binary layout.
+
+## Standalone subproject builds
+
+The training side can also be built on its own (the cascade builds
+`rvc-prep` / `rvc-train` / `RVC-GGML`):
+
+```powershell
 powershell -ExecutionPolicy Bypass -File rvc-train-ggml\scripts\dev_build.ps1
 # Artifacts land in rvc-train-ggml\build\bin\
 # When cmake/ninja are not on PATH, the script automatically uses the versions bundled with Visual Studio

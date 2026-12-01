@@ -101,9 +101,24 @@ if(MSVC)
     target_compile_options(rvc_sep_core PRIVATE /W3)
 endif()
 
-add_executable(rvc-sep cli/main.cpp)
-target_link_libraries(rvc-sep PRIVATE rvc_sep_core)
+# The CLI can be disabled when the top-level multicall build
+# (-DRVC_MULTICALL=ON) provides rvc-sep as "rvc-tools sep".
+option(RVC_SEP_BUILD_CLI "Build the rvc-sep CLI executable" ON)
+if(RVC_SEP_BUILD_CLI)
+    add_executable(rvc-sep cli/main.cpp)
+    target_link_libraries(rvc-sep PRIVATE rvc_sep_core)
 
-if(MSVC)
-    target_compile_options(rvc-sep PRIVATE /W3)
+    if(MSVC)
+        target_compile_options(rvc-sep PRIVATE /W3)
+    endif()
+endif()
+
+# Suite builds (-DRVC_MSVC_STATIC_CRT=ON from the repository root) link the
+# ggml-based tools with the static CRT, matching rvc_core; the separator objects
+# must follow or the multicall binary fails with LNK2038.
+if(MSVC AND RVC_MSVC_STATIC_CRT)
+    set_property(TARGET rvc_sep_core PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+    if(TARGET rvc-sep)
+        set_property(TARGET rvc-sep PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+    endif()
 endif()

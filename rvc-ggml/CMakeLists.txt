@@ -205,11 +205,17 @@ endif()
 # ================================================================
 # Main executable
 # ================================================================
-add_executable(RVC-GGML src/main.cpp)
-target_link_libraries(RVC-GGML PRIVATE rvc_core)
+# The library always builds (rvc_core); the CLI can be disabled when the
+# top-level multicall build (-DRVC_MULTICALL=ON) provides RVC-GGML as
+# "rvc-tools infer".
+option(RVC_BUILD_CLI "Build the RVC-GGML CLI executable" ON)
+if(RVC_BUILD_CLI)
+    add_executable(RVC-GGML src/main.cpp)
+    target_link_libraries(RVC-GGML PRIVATE rvc_core)
 
-if(MSVC)
-    target_compile_options(RVC-GGML PRIVATE /W3)
+    if(MSVC)
+        target_compile_options(RVC-GGML PRIVATE /W3)
+    endif()
 endif()
 
 

@@ -914,7 +914,9 @@ namespace {
 
 } // namespace
 
-int main(int argc, char* argv[]) {
+// Entry point (shared with the rvc-tools multicall binary, which compiles this
+// file with -DRVC_MULTICALL_TOOLS and calls rvc_ggml_cli_main directly).
+int rvc_ggml_cli_main(int argc, char* argv[]) {
 #ifdef _WIN32
     SetConsoleOutputCP(65001);
     SetConsoleCP(65001);
@@ -1144,3 +1146,9 @@ int main(int argc, char* argv[]) {
         return 1;
     }
 }
+
+#ifndef RVC_MULTICALL_TOOLS
+int main(int argc, char* argv[]) {
+    return rvc_ggml_cli_main(argc, argv);
+}
+#endif

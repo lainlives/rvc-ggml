@@ -81,4 +81,10 @@ if(RVC_UI_BUILD_TESTS)
         "${RVC_UI_MINIAUDIO_DIR}/extras"
     )
     add_test(NAME normalize COMMAND normalize_test)
+
+    # Tool resolution: individual executables first, rvc-tools multicall fallback.
+    add_executable(tool_command_test tests/tool_command_test.cpp)
+    target_include_directories(tool_command_test PRIVATE src include)
+    target_link_libraries(tool_command_test PRIVATE Qt6::Core)
+    add_test(NAME tool_command COMMAND tool_command_test)
 endif()

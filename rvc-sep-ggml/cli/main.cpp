@@ -44,7 +44,9 @@ void set_force_cpu_env() {
 
 } // namespace
 
-int main(int argc, char* argv[]) {
+// Entry point (shared with the rvc-tools multicall binary, which compiles this
+// file with -DRVC_MULTICALL_TOOLS and calls rvc_sep_cli_main directly).
+int rvc_sep_cli_main(int argc, char* argv[]) {
     int chunk_size = -1;   // -1 = use the model default
     int num_overlap = -1;  // -1 = use the model default
     bool chunk_size_set = false;
@@ -172,3 +174,9 @@ int main(int argc, char* argv[]) {
     }
     return 0;
 }
+
+#ifndef RVC_MULTICALL_TOOLS
+int main(int argc, char* argv[]) {
+    return rvc_sep_cli_main(argc, argv);
+}
+#endif

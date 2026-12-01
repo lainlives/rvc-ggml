@@ -4,6 +4,12 @@
 // The resampler is a self-contained copy of the polyphase FIR implementation
 // from rvc-ggml/src/audio/audio_io.cpp (this repository).
 
+// Keep this embedded dr_wav copy file-local (the header honors a pre-defined
+// DRWAV_API): the rvc-tools multicall binary links rvc_core, which embeds the
+// same dr_wav implementation in audio_io.cpp, and duplicated extern symbols
+// would fail to link.
+#define DRWAV_API static
+#define DRWAV_PRIVATE static
 #define DR_WAV_IMPLEMENTATION
 #include "dr_wav.h"
 

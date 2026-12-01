@@ -7,6 +7,8 @@
 #include <QVector>
 #include <QWidget>
 
+#include "paths.h"
+
 class AudioPlayer;
 class QCheckBox;
 class QComboBox;
@@ -126,8 +128,8 @@ private:
     QElapsedTimer run_timer_;
     bool instrumental_shift_applied_ = false;
     QString work_dir_;
-    QString tool_sep_;
-    QString tool_rvc_;
+    paths::ToolCommand tool_sep_;
+    paths::ToolCommand tool_rvc_;
     QString tool_sox_;
     QString tool_ffmpeg_;
     QString vocals_wav_;

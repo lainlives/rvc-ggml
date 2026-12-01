@@ -83,6 +83,9 @@ cmake -S rvc-ui -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
 cmake --build build -j
 ```
 
+The top-level build (`cmake -S . -B build` at the repository root) builds the UI
+together with all CLIs into a single `bin/`.
+
 The tool/model directories can be baked into the binary (used when the
 `RVC_ROOT` / `RVC_TOOLS_DIR` environment variables are unset):
 
@@ -105,8 +108,13 @@ The UI locates its dependencies at runtime:
 
 - `RVC_ROOT` — repository root containing `models/` (auto-detected by walking up
   from the executable / working directory when unset).
-- `RVC_TOOLS_DIR` — directory containing `rvc-sep` and `RVC-GGML` (defaults to
-  the executable's directory; in a packaged build all executables sit together).
+- `RVC_TOOLS_DIR` — directory containing the CLIs (`RVC-GGML`, `rvc-sep`,
+  `rvc-prep`, `rvc-train`; defaults to the executable's directory; in a packaged
+  build all executables sit together). Individual executables are preferred; when
+  one is missing, the multicall `rvc-tools` binary (top-level build with
+  `-DRVC_MULTICALL=ON`) is used instead: `rvc-tools infer` replaces `RVC-GGML`,
+  `rvc-tools sep` replaces `rvc-sep`, `rvc-tools prep` replaces `rvc-prep`, and
+  `rvc-tools train` forwards to `rvc-train`.
 - `sox` or `ffmpeg` on `PATH` are used for instrumental pitch-shifting
   (only needed when the pitch shift is not 0).
 

@@ -8,6 +8,8 @@ Pure C++ / [ggml](https://github.com/ggml-org/ggml) reimplementation of
 - `rvc-sep-ggml/` — Roformer vocal/source separation (`rvc-sep.exe`; adapted from BSRoformer.cpp).
 - `rvc-train-ggml/` — training (`rvc-prep.exe` preprocessing + `rvc-train.exe` training/export),
   backend = [train.cpp](https://github.com/Chui-Las/train.cpp) submodule (`third_party/train.cpp`).
+- `rvc-tools/` — multicall binary (`rvc-tools`) that contains the ggml CLIs as subcommands;
+  built by the top-level `-DRVC_MULTICALL=ON` (`CMakeLists.txt` in the repository root builds everything).
 - `rvc-ui/` — Qt6 desktop UI (Song Cover one-click flow; multi-step/training tabs planned).
 - Primary platform: **Windows 10/11 x64, MSVC + Ninja**. There is **no CI and no unit-test
   framework** — verification is via built-in self-tests and the Python check scripts.
@@ -33,6 +35,29 @@ Pure C++ / [ggml](https://github.com/ggml-org/ggml) reimplementation of
    - `THIRD-PARTY-NOTICES.md` keeps original copyright holder names inside the verbatim
      license texts (RVC, BSRoformer.cpp).
 8. Vendored third-party headers (`dr_wav.h`, `pocketfft_hdronly.h`) are not ours — do not restyle.
+
+## Build (complete project — repository root)
+
+```bash
+cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+cmake --build build -j
+```
+
+- Builds every component; binaries land in `<build>/bin`: `RVC-GGML`, `rvc-sep`,
+  `rvc-prep`, `rvc-train`, `rvc-ui`.
+- Options: `RVC_BUILD_TRAIN` (ON; OFF skips the training project and the
+  train.cpp submodule), `RVC_BUILD_UI` (ON; skipped with a warning when Qt6 is
+  missing), `RVC_MULTICALL` (OFF; ON replaces the three individual ggml CLIs
+  with one `rvc-tools` binary).
+- `rvc-tools` subcommands: `infer` / `sep` / `prep` (the ggml tools) and `train`,
+  which forwards to the sibling `rvc-train` executable — rule R28 keeps the ggml
+  and traincpp Vulkan backends out of one process, so train is never linked in.
+  It also routes on its own file name (busybox style).
+- Tool entry points: `rvc_ggml_cli_main` / `rvc_sep_cli_main` / `rvc_prep_cli_main`
+  (the per-tool `main.cpp` files suppress their plain `main()` with
+  `-DRVC_MULTICALL_TOOLS`). The UI resolves individual executables first, then
+  `rvc-tools` + subcommand (`rvc-ui/src/paths.h`, `ToolCommand`); the train
+  wizard looks for `rvc-prep`, then `rvc-tools prep`.
 
 ## Build (Windows)
 
@@ -248,6 +273,7 @@ rvc-train.exe --interactive      # training wizard (also the no-args default)
 | Export (training GGUF, inference GGUF, index, kmeans, npy) | `rvc-train-ggml/src/export/` |
 | Wizards, JSON parsing | `rvc-train-ggml/src/cli/`, `src/common/` |
 | Roformer separation (rvc-sep) | `rvc-sep-ggml/` (model/inference/audio, adapted from BSRoformer.cpp) |
+| Multi-call tools (rvc-tools) | `rvc-tools/` (dispatcher; built with the top-level `-DRVC_MULTICALL=ON`) |
 | Song-cover UI (Qt6) | `rvc-ui/` (Song Cover, Multi-step and Training pages; QProcess orchestration of the CLIs) |
 
 ### Docs (all English now)

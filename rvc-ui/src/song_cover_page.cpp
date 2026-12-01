@@ -393,8 +393,8 @@ void SongCoverPage::populate_models() {
     fill(f0_combo_, paths::gguf_files(models + QStringLiteral("/f0")), QStringLiteral("rmvpe.gguf"));
     fill(voice_combo_, paths::voice_models(), QString());
 
-    tool_sep_ = paths::tool(QStringLiteral("rvc-sep"));
-    tool_rvc_ = paths::tool(QStringLiteral("RVC-GGML"));
+    tool_sep_ = paths::tool_command(QStringLiteral("rvc-sep"));
+    tool_rvc_ = paths::tool_command(QStringLiteral("RVC-GGML"));
     tool_sox_ = QStandardPaths::findExecutable(QStringLiteral("sox"));
     tool_ffmpeg_ = QStandardPaths::findExecutable(QStringLiteral("ffmpeg"));
 
@@ -405,9 +405,8 @@ void SongCoverPage::populate_models() {
         log(QStringLiteral("Repository root: %1").arg(root));
     }
     log(QStringLiteral("Tools: rvc-sep=%1 | RVC-GGML=%2 | sox=%3")
-            .arg(tool_sep_.isEmpty() ? QStringLiteral("<missing>") : tool_sep_)
-            .arg(tool_rvc_.isEmpty() ? QStringLiteral("<missing>") : tool_rvc_)
-            .arg(tool_sox_.isEmpty() ? QStringLiteral("<missing>") : tool_sox_));
+            .arg(paths::display(tool_sep_), paths::display(tool_rvc_),
+                 tool_sox_.isEmpty() ? QStringLiteral("<missing>") : tool_sox_));
 }
 
 void SongCoverPage::refresh_models() {
@@ -509,7 +508,7 @@ void SongCoverPage::start_run() {
         QMessageBox::warning(this, QStringLiteral("Song cover"), QStringLiteral("Pick an output file first."));
         return;
     }
-    if (tool_sep_.isEmpty() || tool_rvc_.isEmpty()) {
+    if (!tool_sep_.ok() || !tool_rvc_.ok()) {
         QMessageBox::warning(this, QStringLiteral("Song cover"),
             QStringLiteral("rvc-sep / RVC-GGML were not found next to rvc-ui.\n"
                            "Set the RVC_TOOLS_DIR environment variable to the directory that contains them."));
@@ -617,14 +616,14 @@ void SongCoverPage::run_step(int index) {
             QFile::remove(work_dir_ + QStringLiteral("/vocals_stem_0.wav"));
             QFile::remove(work_dir_ + QStringLiteral("/vocals_stem_1.wav"));
             QFile::remove(work_dir_ + QStringLiteral("/vocals_flipped.wav"));
-            start_process(tool_sep_, {vocal_sep_combo_->currentData().toString(),
+            start_process(tool_sep_.program, tool_sep_.prefix + QStringList{vocal_sep_combo_->currentData().toString(),
                                       song_edit_->text(), vocals_wav_});
             break;
         case StepKind::SplitBackup:
             QFile::remove(work_dir_ + QStringLiteral("/background.wav"));
             QFile::remove(work_dir_ + QStringLiteral("/background_stem_0.wav"));
             QFile::remove(work_dir_ + QStringLiteral("/background_stem_1.wav"));
-            start_process(tool_sep_, {backup_sep_combo_->currentData().toString(),
+            start_process(tool_sep_.program, tool_sep_.prefix + QStringList{backup_sep_combo_->currentData().toString(),
                                       vocals_wav_, work_dir_ + QStringLiteral("/background.wav")});
             break;
         case StepKind::DeReverb: {
@@ -633,16 +632,16 @@ void SongCoverPage::run_step(int index) {
             QFile::remove(dereverb_wav_);
             QFile::remove(dereverb_wav_.left(dereverb_wav_.lastIndexOf(QLatin1Char('.'))) +
                           QStringLiteral("_stem_0.wav"));
-            start_process(tool_sep_, {dereverb_combo_->currentData().toString(),
+            start_process(tool_sep_.program, tool_sep_.prefix + QStringList{dereverb_combo_->currentData().toString(),
                                       main_vocals_wav_, dereverb_wav_});
             break;
         }
         case StepKind::ConvertMain:
-            start_process(tool_rvc_, rvc_args(
+            start_process(tool_rvc_.program, tool_rvc_.prefix + rvc_args(
                 dereverb_check_->isChecked() ? dereverb_wav_ : main_vocals_wav_, conv_main_wav_, true));
             break;
         case StepKind::ConvertBackup:
-            start_process(tool_rvc_, rvc_args(background_wav_, conv_backup_wav_, false));
+            start_process(tool_rvc_.program, tool_rvc_.prefix + rvc_args(background_wav_, conv_backup_wav_, false));
             break;
         case StepKind::ShiftInstrumental: {
             // Only the manual semitone shift moves the instrumental; "auto pitch"

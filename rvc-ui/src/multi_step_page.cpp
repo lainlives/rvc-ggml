@@ -491,13 +491,13 @@ void StepCard::on_run_finished(int exit_code, int exit_status) {
 }
 
 bool StepCard::build_invocation(QString* program, QStringList* args, QString* error) {
-    const QString tool_sep = paths::tool(QStringLiteral("rvc-sep"));
-    const QString tool_rvc = paths::tool(QStringLiteral("RVC-GGML"));
+    const paths::ToolCommand tool_sep = paths::tool_command(QStringLiteral("rvc-sep"));
+    const paths::ToolCommand tool_rvc = paths::tool_command(QStringLiteral("RVC-GGML"));
 
     switch (kind_) {
         case Kind::Roformer: {
-            if (tool_sep.isEmpty()) {
-                *error = QStringLiteral("rvc-sep not found (set RVC_TOOLS_DIR)");
+            if (!tool_sep.ok()) {
+                *error = QStringLiteral("rvc-sep / rvc-tools not found (set RVC_TOOLS_DIR)");
                 return false;
             }
             const QString input = input_path(0);
@@ -505,13 +505,13 @@ bool StepCard::build_invocation(QString* program, QStringList* args, QString* er
                 *error = QStringLiteral("pick an input");
                 return false;
             }
-            *program = tool_sep;
-            *args = {model_combo_->currentData().toString(), input, output_path(0)};
+            *program = tool_sep.program;
+            *args = tool_sep.prefix + QStringList{model_combo_->currentData().toString(), input, output_path(0)};
             return true;
         }
         case Kind::Convert: {
-            if (tool_rvc.isEmpty()) {
-                *error = QStringLiteral("RVC-GGML not found (set RVC_TOOLS_DIR)");
+            if (!tool_rvc.ok()) {
+                *error = QStringLiteral("RVC-GGML / rvc-tools not found (set RVC_TOOLS_DIR)");
                 return false;
             }
             const QString input = input_path(0);
@@ -520,7 +520,8 @@ bool StepCard::build_invocation(QString* program, QStringList* args, QString* er
                 return false;
             }
             const QString voice = voice_combo_->currentData().toString();
-            *program = tool_rvc;
+            *program = tool_rvc.program;
+            *args = tool_rvc.prefix;
             *args << QStringLiteral("--input") << input
                   << QStringLiteral("--output") << output_path(0)
                   << QStringLiteral("--model") << voice;
