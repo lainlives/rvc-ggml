@@ -11,6 +11,8 @@ Pure C++ / [ggml](https://github.com/ggml-org/ggml) reimplementation of
 - `rvc-tools/` — multicall binary (`rvc-tools`) that contains the ggml CLIs as subcommands;
   built by the top-level `-DRVC_MULTICALL=ON` (`CMakeLists.txt` in the repository root builds everything).
 - `rvc-ui/` — Qt6 desktop UI (Song Cover one-click flow; multi-step/training tabs planned).
+- `rvc-android/` — Android app (Compose, Material You): Convert / Separate / Realtime
+  (placeholder) / Settings; the ggml tools run in-process through `librvc_jni.so`.
 - Primary platform: **Windows 10/11 x64, MSVC + Ninja**. There is **no CI and no unit-test
   framework** — verification is via built-in self-tests and the Python check scripts.
 - Docs and source strings were translated from Chinese to English (Nov 2026). Git *history*
@@ -59,6 +61,39 @@ cmake --build build -j
   `rvc-tools` + subcommand (`rvc-ui/src/paths.h`, `ToolCommand`); the train
   wizard looks for `rvc-prep`, then `rvc-tools prep`.
 
+## Android (rvc-android/)
+
+```bash
+cd rvc-android
+JAVA_HOME=/usr/lib/jvm/java-25-openjdk ./gradlew assembleDebug   # JDK 17+ works
+./gradlew installDebug
+```
+
+- Gradle/AGP 9 + Compose (Material You dynamic colors); minSdk 28, target 36.
+- `app/src/main/cpp/CMakeLists.txt` builds `librvc_jni.so` per ABI from the
+  monorepo sources (`rvc_core` + `rvc_sep_core`) using the
+  `rvc_<tool>_cli_main` entry points (`-DRVC_MULTICALL_TOOLS`).
+- Vulkan is always compiled in. Emulators (gfxstream) expose the host GPU but
+  reject ggml's device creation (`ErrorExtensionNotPresent`); `GgmlDevice` and
+  `BSRoformer::Initialize` now catch that and fall back to the CPU backend.
+- The NDK ships Vulkan C headers only: the app CMake stages host
+  `vulkan/vulkan.hpp`, `vk_video/` and `spirv/unified1/` headers into
+  `.ggml-cache/` and points `ggml-vulkan` at them.
+- ggml is fetched into `.ggml-cache/ggml-0.23.0` once (patched); override with
+  `-Prvc.ggmlDir=<path>`.
+- x86_64 emulator builds are baseline SSE2, so CPU inference is very slow there
+  (minutes for a few seconds of audio) — use a real arm64 device (or wait for
+  emulator Vulkan support) for practical runs.
+
+## Debugging tips (Android)
+
+- `adb logcat -s rvc-jni:*` mirrors every tool log line (stdout/stderr capture).
+- Push models for testing without the SAF picker (debuggable builds):
+  `adb push <model> /data/local/tmp/` then
+  `adb shell "run-as com.rvcggml.app cp /data/local/tmp/<model> 'files/models/<category>/<name>'"`.
+- `android layout` / `android screen capture` (see the android-cli skill) for
+  UI automation; tab coordinates are in the bottom navigation bar.
+
 ## Build (Windows)
 
 ```powershell
@@ -68,7 +103,6 @@ cd RVC-GGML
 powershell -ExecutionPolicy Bypass -File rvc-train-ggml\scripts\dev_build.ps1            # configure + build
 powershell -ExecutionPolicy Bypass -File rvc-train-ggml\scripts\dev_build.ps1 -Action run # run self-tests
 ```
-
 - The build cascades: traincpp (submodule) → `rvc_core` + `RVC-GGML.exe` → `rvc-prep.exe` / `rvc-train.exe` /
   `rvc-sep.exe` (Roformer separation; reuses the same ggml target).
 - Outputs land in `rvc-train-ggml\build\bin\`; libraries in `rvc-train-ggml\build\lib\`.
@@ -274,6 +308,7 @@ rvc-train.exe --interactive      # training wizard (also the no-args default)
 | Wizards, JSON parsing | `rvc-train-ggml/src/cli/`, `src/common/` |
 | Roformer separation (rvc-sep) | `rvc-sep-ggml/` (model/inference/audio, adapted from BSRoformer.cpp) |
 | Multi-call tools (rvc-tools) | `rvc-tools/` (dispatcher; built with the top-level `-DRVC_MULTICALL=ON`) |
+| Android app | `rvc-android/` (Compose + JNI; `app/src/main/cpp/CMakeLists.txt` builds `librvc_jni.so`) |
 | Song-cover UI (Qt6) | `rvc-ui/` (Song Cover, Multi-step and Training pages; QProcess orchestration of the CLIs) |
 
 ### Docs (all English now)

@@ -17,6 +17,7 @@ A pure C++ / [ggml](https://github.com/ggml-org/ggml) implementation of [RVC (Re
 ├── rvc-train-ggml/    training (rvc-prep.exe preprocessing + rvc-train.exe training/export)
 ├── rvc-tools/         multicall binary source (rvc-tools: infer / sep / prep subcommands)
 ├── rvc-ui/            Qt6 desktop UI
+├── rvc-android/       Android app (Compose, Material You; JNI bridge, Vulkan)
 └── third_party/
     └── train.cpp/     training library (git submodule)
 ```

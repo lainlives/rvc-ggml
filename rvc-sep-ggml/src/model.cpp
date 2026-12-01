@@ -22,9 +22,20 @@ void BSRoformer::Initialize(const std::string& model_path) {
     if (std::getenv("BSR_FORCE_CPU")) {
         backend_ = ggml_backend_init_by_type(GGML_BACKEND_DEVICE_TYPE_CPU, NULL);
     } else {
-        backend_ = ggml_backend_init_best();
+        // ggml_backend_init_best may throw when a GPU backend is present but unusable
+        // (for example emulator Vulkan implementations lacking ggml's extensions).
+        try {
+            backend_ = ggml_backend_init_best();
+        } catch (const std::exception& e) {
+            std::cerr << "GPU backend initialization failed: " << e.what()
+                      << " - falling back to CPU" << std::endl;
+            backend_ = nullptr;
+        }
+        if (!backend_) {
+            backend_ = ggml_backend_init_by_type(GGML_BACKEND_DEVICE_TYPE_CPU, NULL);
+        }
     }
-    
+
     if (!backend_) {
         throw std::runtime_error("Failed to initialize backend");
     }

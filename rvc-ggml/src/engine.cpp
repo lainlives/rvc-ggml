@@ -48,9 +48,16 @@ GgmlDevice::GgmlDevice(int device_id) {
     if (device_id != 99) {
         const auto gpus = gpu_devices();
         if (device_id >= 0 && device_id < static_cast<int>(gpus.size())) {
-            backend_ = ggml_backend_dev_init(gpus[device_id], nullptr);
+            // ggml_backend_dev_init may throw instead of returning null (for example
+            // the Vulkan implementation on emulators lacks extensions ggml requests).
+            try {
+                backend_ = ggml_backend_dev_init(gpus[device_id], nullptr);
+            } catch (const std::exception& e) {
+                Logger::warn(std::string("GPU device initialization failed: ") + e.what());
+                backend_ = nullptr;
+            }
             if (!backend_) {
-                Logger::warn("GPU device initialization failed, falling back to CPU");
+                Logger::warn("Falling back to CPU");
             }
         }
         else {
