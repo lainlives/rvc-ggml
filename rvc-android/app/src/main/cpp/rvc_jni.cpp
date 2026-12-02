@@ -36,6 +36,30 @@ namespace {
 JavaVM* g_vm = nullptr;
 std::mutex g_run_mutex;
 
+// Everything the native code writes to stdout/stderr is forwarded to logcat
+// (tag "rvc-native") by a permanent reader thread, so ggml / Vulkan diagnostics
+// are never lost - not even for in-process calls that do not capture output
+// (e.g. the real-time engine).
+void logcat_reader_loop(int read_fd) {
+    std::string pending;
+    char buffer[4096];
+    ssize_t n = 0;
+    while ((n = read(read_fd, buffer, sizeof(buffer))) > 0) {
+        pending.append(buffer, static_cast<size_t>(n));
+        size_t start = 0;
+        for (size_t i = 0; i < pending.size(); ++i) {
+            if (pending[i] == '\n' || pending[i] == '\r') {
+                if (i > start) {
+                    __android_log_write(ANDROID_LOG_INFO, "rvc-native",
+                                        pending.substr(start, i - start).c_str());
+                }
+                start = i + 1;
+            }
+        }
+        pending.erase(0, start);
+    }
+}
+
 std::string from_jstring(JNIEnv* env, jstring value) {
     if (value == nullptr) {
         return {};
@@ -178,6 +202,22 @@ extern "C" jint JNI_OnLoad(JavaVM* vm, void*) {
     }
     if (std::getenv("RVC_VK_ENABLE_F16") == nullptr) {
         setenv("GGML_VK_DISABLE_F16", "1", 1);
+    }
+    // Adreno 660 (Android 16) rejects some of ggml's matmul compute pipelines with
+    // VK_ERROR_UNKNOWN (observed: matmul_q8_0_f32_aligned_s). RVC inference is
+    // batch-1, so the mat-vec path is the natural one anyway - force it unless the
+    // user opts out with RVC_VK_ENABLE_EXPERIMENTAL=1.
+    if (std::getenv("RVC_VK_ENABLE_EXPERIMENTAL") == nullptr) {
+        setenv("GGML_VK_FORCE_MMVQ", "1", 1);
+    }
+
+    // Permanent stdout/stderr -> logcat bridge (see logcat_reader_loop).
+    int fds[2] = {-1, -1};
+    if (pipe(fds) == 0) {
+        dup2(fds[1], STDOUT_FILENO);
+        dup2(fds[1], STDERR_FILENO);
+        close(fds[1]);
+        std::thread(logcat_reader_loop, fds[0]).detach();
     }
     return JNI_VERSION_1_6;
 }

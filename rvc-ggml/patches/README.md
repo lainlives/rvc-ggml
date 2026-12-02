@@ -1,19 +1,31 @@
-# RVC-GGML modifications to the ggml source (local patch)
+# RVC-GGML modifications to the ggml source (local patches)
 
-The ggml used by this project is **not the official upstream**: to keep **48 kHz character models**
-and **very long audio** from crashing on Vulkan, one necessary change to the official ggml source
-is required. After upgrading/replacing the ggml source you **must re-apply this patch**, or long
-audio will trigger the `maxComputeWorkGroupCount` assertion again.
+The ggml used by this project is **not the official upstream**: two necessary changes to the
+official ggml source are required.
+
+After upgrading/replacing the ggml source you **must re-apply these patches**, or
+long audio will trigger the `maxComputeWorkGroupCount` assertion again and Vulkan 1.1
+devices will crash while loading model weights.
 
 > When ggml is fetched automatically via FetchContent (see the dependency resolution in the root
-> `CMakeLists.txt`), the build system applies this patch automatically, no manual step needed; the
-> manual method below applies to the scenario of using a local ggml source tree.
+> `CMakeLists.txt`), the build system applies the patches automatically, no manual step needed; the
+> manual method below applies to the scenario of using a local ggml source tree. The Android
+> project applies the same patches in `rvc-android/app/src/main/cpp/CMakeLists.txt`.
 
-## Patch file
+## Patch files
 
 - `ggml-vulkan-matmul-n-split.patch`
   - target file: `src/ggml-vulkan/ggml-vulkan.cpp` (function `ggml_vk_mul_mat`, adds `ggml_vk_mul_mat_q_f16_m_split`)
   - baseline: official ggml v0.23.0 (20349 lines in that file; 20382 after the patch, a net increase of 33 lines)
+
+- `ggml-vulkan-bda-1.2-only.patch`
+  - target file: `src/ggml-vulkan/ggml-vulkan.cpp` (the `device->buffer_device_address` assignment)
+  - why: `VkPhysicalDeviceVulkan12Features::bufferDeviceAddress` is read from a struct that a
+    Vulkan 1.1 driver never fills, and `vkGetBufferDeviceAddress` is a 1.2 core function that this
+    code never enables via `VK_KHR_buffer_device_address`. On such devices (Adreno 660,
+    Android 16) the loader returns NULL for it and the first `GgufModel::load` dies with
+    `SIGSEGV` at address 0 (`ggml_backend_buft_alloc_buffer` → `ggml_vk_create_buffer` →
+    `Device::getBufferAddress`). The patch only trusts BDA on real 1.2+ devices.
 
 ## How to apply
 

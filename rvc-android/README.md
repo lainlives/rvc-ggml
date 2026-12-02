@@ -36,23 +36,28 @@ chunk:
 - The stream is intentionally *not* a foreground service yet: the screen stays on
   while running; a `microphone` FGS is the next step for background/call use.
 
-### Device notes (measured on an Xperia 1 III, Snapdragon 888)
+### Device notes (measured on an Xperia 1 III, Snapdragon 888 / Adreno 660, Android 16)
 
 - The engine runs end-to-end (capture → convert → playback) on the device, but
   **CPU inference is ~3 orders of magnitude slower than real time**
   (~250 s per 0.55 s chunk, ring overruns) — real-time use needs the GPU.
-- **Vulkan currently crashes on Adreno 660**: the device enumerates fine
-  (`Adreno (TM) 660 | uma: 1`) and `ggml_backend_dev_init` succeeds, but loading
-  the first model jumps through a null function pointer:
-
-  ```
-  GgufModel::load_weights → ggml_backend_alloc_ctx_tensors_from_buft
-    → ggml_backend_buft_alloc_buffer → pc 0x0   (SIGSEGV, fault addr 0x0)
-  ```
-
-  Both the offline (Convert) and real-time paths die the same way, so it is a
-  ggml Vulkan-on-Adreno issue, not app code. Until it is fixed the app defaults
-  to the CPU backend; `GPU (Vulkan)` remains available as an experimental toggle.
+- **Vulkan**: two separate issues were found, both on the ggml side.
+  1. *Fixed* — loading model weights crashed with SIGSEGV at address 0 because
+     ggml trusted a Vulkan 1.2 feature (`bufferDeviceAddress`) on a driver that
+     reports **1.1**; `vkGetBufferDeviceAddress` resolves to NULL there.
+     `rvc-ggml/patches/ggml-vulkan-bda-1.2-only.patch` restricts BDA to real
+     1.2+ devices. Models now load on Vulkan.
+  2. *Open* — `vkCreateComputePipeline` returns `VK_ERROR_UNKNOWN` for ggml's
+     `matmul_q8_0_f32_aligned_s` pipeline on this driver, so inference still
+     cannot run on the GPU. Device limits: push constants 128 B, shared memory
+     32 KB, 1024 invocations, Vulkan 1.1.128. A test probe accepts both
+     vulkan1.1- and vulkan1.2-targeted SPIR-V, so the target version is not the
+     cause; forcing the mat-vec path (`GGML_VK_FORCE_MMVQ=1`) does not avoid it.
+- Native stdout/stderr are piped to logcat (`adb logcat -s rvc-native:*`), which
+  is how the pipeline failure above was identified.
+- Until the pipeline issue is resolved the app defaults to the **CPU** backend;
+  `GPU (Vulkan)` is an experimental toggle (it now reports a clean error instead
+  of crashing the process).
 
 ## Build
 

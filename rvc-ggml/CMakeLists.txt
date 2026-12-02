@@ -25,12 +25,16 @@ set(RVC_GGML_DIR "" CACHE PATH "Local ggml source directory (highest priority)")
 
 # ================================================================
 # Automatic ggml patch application
-# Upstream ggml v0.23.0 lacks the Vulkan matmul N-dimension split patch; without it:
-# long audio (single chunk >43.7s) + a 48kHz character model will trigger the maxComputeWorkGroupCount assertion
-# see patches/ggml-vulkan-matmul-n-split.patch and patches/README.md
+#  * patches/ggml-vulkan-matmul-n-split.patch — without it, long audio (single
+#    chunk >43.7s) + a 48kHz character model hits the maxComputeWorkGroupCount
+#    assertion at runtime;
+#  * patches/ggml-vulkan-bda-1.2-only.patch — without it, Vulkan 1.1 devices
+#    (Adreno 660 / Android 16) call a NULL vkGetBufferDeviceAddress while loading
+#    model weights and die with SIGSEGV.
+# see patches/README.md
 # ================================================================
-function(rvc_apply_ggml_patch ggml_source_dir)
-    set(RVC_PATCH_FILE "${CMAKE_CURRENT_SOURCE_DIR}/patches/ggml-vulkan-matmul-n-split.patch")
+function(rvc_apply_ggml_patch ggml_source_dir patch_name marker description)
+    set(RVC_PATCH_FILE "${CMAKE_CURRENT_SOURCE_DIR}/patches/${patch_name}")
     if(NOT EXISTS "${RVC_PATCH_FILE}")
         message(WARNING "[rvc] Patch file not found: ${RVC_PATCH_FILE}, skipping automatic patching.")
         return()
@@ -42,17 +46,17 @@ function(rvc_apply_ggml_patch ggml_source_dir)
         return()
     endif()
     file(READ "${ggml_source_dir}/src/ggml-vulkan/ggml-vulkan.cpp" _ggml_vk_src)
-    string(FIND "${_ggml_vk_src}" "ggml_vk_mul_mat_q_f16_m_split" _pos)
+    string(FIND "${_ggml_vk_src}" "${marker}" _pos)
     if(NOT _pos EQUAL -1)
-        message(STATUS "[deps] ggml already contains the Vulkan matmul N-dimension split patch, no need to re-apply")
+        message(STATUS "[deps] ggml already contains the ${description} patch, no need to re-apply")
         return()
     endif()
     find_package(Git QUIET)
     if(NOT Git_FOUND)
         message(WARNING
             "[rvc] git not found, cannot apply the patch automatically. "
-            "Please manually apply patches/ggml-vulkan-matmul-n-split.patch to ${ggml_source_dir} and rebuild, "
-            "otherwise long-audio + 48kHz model functionality is limited (see patches/README.md).")
+            "Please manually apply patches/${patch_name} to ${ggml_source_dir} and rebuild "
+            "(see patches/README.md).")
         return()
     endif()
     # When git apply runs inside a repository subdirectory it resolves paths relative to the repository root, and "silently skips" targets outside that directory;
@@ -86,13 +90,13 @@ function(rvc_apply_ggml_patch ggml_source_dir)
     endif()
     # After applying, verify it actually took effect (git apply silently skips in some cases)
     file(READ "${ggml_source_dir}/src/ggml-vulkan/ggml-vulkan.cpp" _ggml_vk_after)
-    string(FIND "${_ggml_vk_after}" "ggml_vk_mul_mat_q_f16_m_split" _pos_after)
+    string(FIND "${_ggml_vk_after}" "${marker}" _pos_after)
     if(_pos_after EQUAL -1)
         message(FATAL_ERROR
             "[rvc] Patch command succeeded but ggml-vulkan.cpp did not change (git apply was skipped).\n"
             "Please manually apply ${RVC_PATCH_FILE} to ${ggml_source_dir}, see patches/README.md.")
     endif()
-    message(STATUS "[deps] ggml Vulkan matmul N-dimension split patch applied successfully")
+    message(STATUS "[deps] ggml ${description} patch applied successfully")
 endfunction()
 
 # ================================================================
@@ -133,7 +137,12 @@ if(NOT TARGET ggml)
             if(NOT ggml_POPULATED)
                 FetchContent_Populate(ggml)
                 if(RVC_VULKAN)
-                    rvc_apply_ggml_patch("${ggml_SOURCE_DIR}")
+                    rvc_apply_ggml_patch("${ggml_SOURCE_DIR}"
+                        "ggml-vulkan-matmul-n-split.patch" "ggml_vk_mul_mat_q_f16_m_split"
+                        "Vulkan matmul N-dimension split")
+                    rvc_apply_ggml_patch("${ggml_SOURCE_DIR}"
+                        "ggml-vulkan-bda-1.2-only.patch" "buffer_device_address &&"
+                        "Vulkan BDA 1.2-only")
                 endif()
                 add_subdirectory("${ggml_SOURCE_DIR}" "${ggml_BINARY_DIR}" EXCLUDE_FROM_ALL)
             endif()
@@ -164,6 +173,13 @@ if(RVC_VULKAN)
             message(WARNING
                 "[rvc] The current ggml source is missing the Vulkan matmul N-dimension split patch: long audio (single chunk >43.7s) and 48kHz character models "
                 "may trigger the maxComputeWorkGroupCount assertion. Please apply patches/ggml-vulkan-matmul-n-split.patch and rebuild.")
+        endif()
+        string(FIND "${_rvc_ggml_vk_src}" "buffer_device_address &&" _rvc_bda_pos)
+        if(_rvc_bda_pos EQUAL -1)
+            message(WARNING
+                "[rvc] The current ggml source is missing the Vulkan BDA 1.2-only guard patch: devices that report Vulkan 1.1 "
+                "(e.g. Adreno 660 on Android) will crash with SIGSEGV while loading model weights. "
+                "Please apply patches/ggml-vulkan-bda-1.2-only.patch and rebuild.")
         endif()
     else()
         message(WARNING

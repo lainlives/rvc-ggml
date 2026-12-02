@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -12,7 +13,10 @@ import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Memory
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -27,6 +31,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.rvcggml.app.data.AppPaths
 import com.rvcggml.app.data.FileUtils
@@ -53,6 +58,7 @@ fun SettingsScreen(modifier: Modifier = Modifier) {
 
   var refreshTick by remember { mutableIntStateOf(0) }
   var importCategory by remember { mutableStateOf<ModelCategory?>(null) }
+  var manageCategory by remember { mutableStateOf<ModelCategory?>(null) }
 
   val pickModels = rememberOpenDocuments(arrayOf("*/*")) { uris ->
     val category = importCategory
@@ -89,6 +95,10 @@ fun SettingsScreen(modifier: Modifier = Modifier) {
             )
           }
           TextButton(onClick = { importCategory = category; pickModels() }) { Text("Import") }
+          TextButton(
+            onClick = { manageCategory = category },
+            enabled = files.isNotEmpty(),
+          ) { Text("Manage") }
         }
       }
       Text(
@@ -143,4 +153,77 @@ fun SettingsScreen(modifier: Modifier = Modifier) {
       )
     }
   }
+
+  manageCategory?.let { category ->
+    ModelManagerDialog(
+      category = category,
+      files = ModelStore.list(context, category),
+      onDelete = { file ->
+        scope.launch {
+          withContext(Dispatchers.IO) { ModelStore.delete(file) }
+          refreshTick++
+        }
+      },
+      onImport = {
+        importCategory = category
+        pickModels()
+      },
+      onDismiss = { manageCategory = null },
+    )
+  }
+}
+
+/** Lists the imported files of one category with per-file delete actions. */
+@Composable
+private fun ModelManagerDialog(
+  category: ModelCategory,
+  files: List<java.io.File>,
+  onDelete: (java.io.File) -> Unit,
+  onImport: () -> Unit,
+  onDismiss: () -> Unit,
+) {
+  AlertDialog(
+    onDismissRequest = onDismiss,
+    title = { Text(category.label) },
+    text = {
+      if (files.isEmpty()) {
+        Text("No files imported yet.")
+      } else {
+        Column(
+          modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(max = 420.dp)
+            .verticalScroll(rememberScrollState()),
+          verticalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+          files.forEach { file ->
+            Row(verticalAlignment = Alignment.CenterVertically) {
+              Column(Modifier.weight(1f)) {
+                Text(
+                  file.name,
+                  style = MaterialTheme.typography.bodyMedium,
+                  maxLines = 1,
+                  overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                  FileUtils.humanSize(file.length()),
+                  style = MaterialTheme.typography.bodySmall,
+                  color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+              }
+              IconButton(onClick = { onDelete(file) }) {
+                Icon(
+                  Icons.Filled.Delete,
+                  contentDescription = "Delete ${file.name}",
+                  tint = MaterialTheme.colorScheme.error,
+                )
+              }
+            }
+          }
+        }
+      }
+    },
+    confirmButton = { TextButton(onClick = onImport) { Text("Import…") } },
+    dismissButton = { TextButton(onClick = onDismiss) { Text("Close") } },
+  )
 }

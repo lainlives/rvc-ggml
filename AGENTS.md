@@ -84,12 +84,18 @@ JAVA_HOME=/usr/lib/jvm/java-25-openjdk ./gradlew assembleDebug   # JDK 17+ works
 - Vulkan is always compiled in. Emulators (gfxstream) expose the host GPU but
   reject ggml's device creation (`ErrorExtensionNotPresent`); `GgmlDevice` and
   `BSRoformer::Initialize` now catch that and fall back to the CPU backend.
-- **Vulkan is broken on Adreno 660 (Xperia 1 III, Android 16)**: enumeration and
-  `ggml_backend_dev_init` succeed, then the first `GgufModel::load` dies with
-  SIGSEGV at address 0 in `ggml_backend_buft_alloc_buffer` (null function
-  pointer, called from `ggml_backend_alloc_ctx_tensors_from_buft`). Offline and
-  real-time paths both crash, so it is ggml-side; the app therefore defaults to
-  **CPU** (`useGpu = false`) and keeps `GPU (Vulkan)` as an experimental toggle.
+- **Vulkan on Adreno (Xperia 1 III, Android 16)**: the null-pointer crash during model
+  loading is fixed by `rvc-ggml/patches/ggml-vulkan-bda-1.2-only.patch` (buffer
+  device addresses are only used on real Vulkan 1.2+ devices; the Adreno reports
+  1.1). The next blocker is driver-side: `vkCreateComputePipeline` returns
+  `VK_ERROR_UNKNOWN` for ggml's `matmul_q8_0_f32_aligned_s` pipeline, so inference
+  still cannot run on the GPU. Reproduce/log with `adb logcat -s rvc-native:*`
+  (the app pipes native stdout/stderr to logcat). Known device limits: push
+  constants 128 B, shared memory 32 KB, 1024 invocations, Vulkan 1.1.128.
+  SPIR-V target version was ruled out (a probe accepts both 1.1- and 1.2-targeted
+  modules).
+- The app therefore defaults to **CPU** everywhere; `GPU (Vulkan)` is an
+  experimental toggle that now fails with a clean error instead of crashing.
 - CPU inference on Android is ~3 orders of magnitude slower than real time
   (measured ~250 s per 0.55 s chunk on the Xperia), so the real-time tab is only
   useful once Vulkan works on the device.

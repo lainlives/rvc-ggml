@@ -48,15 +48,20 @@ if(NOT RVC_GGML_DIR)
 
         find_program(_rvc_git git)
         if(_rvc_git)
-            execute_process(
-                COMMAND "${_rvc_git}" apply --whitespace=nowarn
-                        "${RVC_MONOREPO_ROOT}/rvc-ggml/patches/ggml-vulkan-matmul-n-split.patch"
-                WORKING_DIRECTORY "${_rvc_ggml}"
-                RESULT_VARIABLE _patch_rc
-                ERROR_VARIABLE _patch_err)
-            if(NOT _patch_rc EQUAL 0)
-                message(FATAL_ERROR "[rvc-android] ggml patch failed: ${_patch_err}")
-            endif()
+            # Both RVC patches are required (see rvc-ggml/patches/README.md):
+            # the N-split matmul fix and the Vulkan BDA 1.2-only guard.
+            foreach(_rvc_patch_name ggml-vulkan-matmul-n-split ggml-vulkan-bda-1.2-only)
+                execute_process(
+                    COMMAND "${_rvc_git}" apply --whitespace=nowarn
+                            "${RVC_MONOREPO_ROOT}/rvc-ggml/patches/${_rvc_patch_name}.patch"
+                    WORKING_DIRECTORY "${_rvc_ggml}"
+                    RESULT_VARIABLE _patch_rc
+                    ERROR_VARIABLE _patch_err)
+                if(NOT _patch_rc EQUAL 0)
+                    message(FATAL_ERROR "[rvc-android] ${_rvc_patch_name}.patch failed: ${_patch_err}")
+                endif()
+                message(STATUS "[rvc-android] applied ${_rvc_patch_name}.patch")
+            endforeach()
         else()
             message(WARNING
                 "[rvc-android] git not found; apply rvc-ggml/patches/"
@@ -132,6 +137,12 @@ if(NOT SPIRV-Headers_DIR)
 endif()
 
 # ---------------------------------------------------------------- RVC projects
+# SPIR-V target environment for the generated shaders. Leave empty for ggml's
+# default (vulkan1.2); older drivers that reject SPIR-V 1.5 can be targeted with
+# -DGGML_VULKAN_SPIRV_TARGET_ENV=vulkan1.1 (note: some ggml shaders need 1.4+).
+set(GGML_VULKAN_SPIRV_TARGET_ENV "" CACHE STRING
+    "glslc --target-env override for the Vulkan shaders (empty = ggml default)")
+
 set(RVC_BUILD_CLI OFF CACHE BOOL "no standalone RVC-GGML CLI on Android" FORCE)
 add_subdirectory("${RVC_MONOREPO_ROOT}/rvc-ggml" "${CMAKE_BINARY_DIR}/rvc-ggml")
 

@@ -19,7 +19,7 @@ class SeparateViewModel(app: Application) : AndroidViewModel(app) {
 
   var inputFile by mutableStateOf<File?>(null)
   var model by mutableStateOf<File?>(null)
-  var useGpu by mutableStateOf(false) // default CPU; Vulkan is experimental on Android
+  var useGpu by mutableStateOf(false) // CPU default: Adreno rejects ggml's matmul pipelines
   var outputs by mutableStateOf<List<File>>(emptyList())
 
   private val context: Application get() = getApplication()

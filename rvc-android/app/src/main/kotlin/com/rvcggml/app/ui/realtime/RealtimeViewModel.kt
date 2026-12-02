@@ -30,7 +30,7 @@ class RealtimeViewModel(app: Application) : AndroidViewModel(app) {
   var sid by mutableIntStateOf(0)
   var autoPitch by mutableStateOf(false)
   var targetHz by mutableFloatStateOf(255f)
-  var useGpu by mutableStateOf(false) // default CPU; Vulkan is experimental on Android
+  var useGpu by mutableStateOf(false) // CPU default: Adreno rejects ggml's matmul pipelines
 
   // Streaming parameters
   var chunkMs by mutableIntStateOf(200)
