@@ -73,9 +73,26 @@ JAVA_HOME=/usr/lib/jvm/java-25-openjdk ./gradlew assembleDebug   # JDK 17+ works
 - `app/src/main/cpp/CMakeLists.txt` builds `librvc_jni.so` per ABI from the
   monorepo sources (`rvc_core` + `rvc_sep_core`) using the
   `rvc_<tool>_cli_main` entry points (`-DRVC_MULTICALL_TOOLS`).
+- **Real-time tab**: `rvc-ggml/src/realtime/RealtimeConverter` keeps all models
+  resident and converts 16 kHz chunks (10 ms – 6.4 s) with a context window and
+  cross-fading, resyncing to the exact sample count so the stream cannot drift;
+  `AudioRecord`/`AudioTrack` live in `audio/RealtimeEngine.kt` (capture thread →
+  ring buffer → convert+playback thread). Not a foreground service yet.
+- Call-audio experimentation: the input-source dropdown includes `VOICE_UPLINK`
+  and `VOICE_CALL` (plus `CAPTURE_AUDIO_OUTPUT` in the manifest) — those only
+  work when the app is installed as a **priv-app** on a userdebug/eng build.
 - Vulkan is always compiled in. Emulators (gfxstream) expose the host GPU but
   reject ggml's device creation (`ErrorExtensionNotPresent`); `GgmlDevice` and
   `BSRoformer::Initialize` now catch that and fall back to the CPU backend.
+- **Vulkan is broken on Adreno 660 (Xperia 1 III, Android 16)**: enumeration and
+  `ggml_backend_dev_init` succeed, then the first `GgufModel::load` dies with
+  SIGSEGV at address 0 in `ggml_backend_buft_alloc_buffer` (null function
+  pointer, called from `ggml_backend_alloc_ctx_tensors_from_buft`). Offline and
+  real-time paths both crash, so it is ggml-side; the app therefore defaults to
+  **CPU** (`useGpu = false`) and keeps `GPU (Vulkan)` as an experimental toggle.
+- CPU inference on Android is ~3 orders of magnitude slower than real time
+  (measured ~250 s per 0.55 s chunk on the Xperia), so the real-time tab is only
+  useful once Vulkan works on the device.
 - The NDK ships Vulkan C headers only: the app CMake stages host
   `vulkan/vulkan.hpp`, `vk_video/` and `spirv/unified1/` headers into
   `.ggml-cache/` and points `ggml-vulkan` at them.
@@ -300,6 +317,7 @@ rvc-train.exe --interactive      # training wizard (also the no-args default)
 | GGUF loading, weight_norm folding | `rvc-ggml/src/gguf/gguf_model.{h,cpp}` |
 | HuBERT / RMVPE / VITS | `rvc-ggml/src/{hubert,rmvpe,vits}/` |
 | Pipeline, FAISS retrieval, sine gen | `rvc-ggml/src/rvc/` |
+| Real-time streaming converter | `rvc-ggml/src/realtime/` (chunk + context + cross-fade + drift resync) |
 | Preprocessing (slicer, f0, feat, spec, cache) | `rvc-train-ggml/src/prep/` |
 | Data loader (host-side batching/bucketing) | `rvc-train-ggml/src/data/` |
 | Model (enc_p/enc_q/flow/dec/D), config, selftests | `rvc-train-ggml/src/model/` |

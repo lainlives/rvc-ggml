@@ -9,8 +9,50 @@ The C++ tools run **in-process** through a JNI bridge; no server or PC needed.
 |---|---|
 | **Convert** | One-shot voice conversion (`RVC-GGML` inference): pick a song, a voice model (and optional index/extractor/F0 models), run, play/share the result. |
 | **Separate** | Roformer stem separation (`rvc-sep`): vocals/instrumental or background splits. |
-| **Realtime** | **Placeholder** — control surface for the planned streaming engine (ring buffer, block-wise inference, AAudio I/O). |
+| **Realtime** | Streaming capture → convert → playback. Chunk size 10 ms – 6.4 s, context, cross-fade, input source (incl. `VOICE_UPLINK` / `VOICE_CALL` for priv-app builds), output route (speaker / earpiece+headphone), all RVC parameters, live stats. |
 | **Settings** | Model folders (import via SAF), native device check, storage tools. |
+
+### Real-time engine
+
+`RealtimeEngine` (Kotlin) runs the audio loop; `rvc::realtime::RealtimeConverter`
+(C++, `rvc-ggml/src/realtime/`) keeps every model resident and converts chunk by
+chunk:
+
+```
+16 kHz capture ──► ring buffer ──► chunk (10 ms .. 6.4 s)
+                                     │ + context (recent input)
+                                     ▼
+                        RvcPipeline::convert()  (cfg.x_pad = 0)
+                                     │  drop context output, cross-fade,
+                                     │  resync to the exact sample count
+                                     ▼
+                              AudioTrack (streaming, speaker/earpiece)
+```
+
+- Latency ≈ chunk + context (+ processing; the UI shows a real-time ratio).
+- When processing is slower than real time the input ring drops the oldest audio
+  and the UI reports the dropped sample count.
+- `Bypass model` monitors capture → playback without conversion (audio-path test).
+- The stream is intentionally *not* a foreground service yet: the screen stays on
+  while running; a `microphone` FGS is the next step for background/call use.
+
+### Device notes (measured on an Xperia 1 III, Snapdragon 888)
+
+- The engine runs end-to-end (capture → convert → playback) on the device, but
+  **CPU inference is ~3 orders of magnitude slower than real time**
+  (~250 s per 0.55 s chunk, ring overruns) — real-time use needs the GPU.
+- **Vulkan currently crashes on Adreno 660**: the device enumerates fine
+  (`Adreno (TM) 660 | uma: 1`) and `ggml_backend_dev_init` succeeds, but loading
+  the first model jumps through a null function pointer:
+
+  ```
+  GgufModel::load_weights → ggml_backend_alloc_ctx_tensors_from_buft
+    → ggml_backend_buft_alloc_buffer → pc 0x0   (SIGSEGV, fault addr 0x0)
+  ```
+
+  Both the offline (Convert) and real-time paths die the same way, so it is a
+  ggml Vulkan-on-Adreno issue, not app code. Until it is fixed the app defaults
+  to the CPU backend; `GPU (Vulkan)` remains available as an experimental toggle.
 
 ## Build
 

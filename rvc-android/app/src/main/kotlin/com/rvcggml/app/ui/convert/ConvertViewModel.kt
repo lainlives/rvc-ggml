@@ -31,7 +31,7 @@ class ConvertViewModel(app: Application) : AndroidViewModel(app) {
   var rmsMix by mutableFloatStateOf(0f)
   var autoPitch by mutableStateOf(false)
   var targetHz by mutableFloatStateOf(255f)
-  var useGpu by mutableStateOf(true) // --device 0; ggml falls back to CPU automatically
+  var useGpu by mutableStateOf(false) // default CPU: ggml Vulkan crashes on some Android drivers (Adreno)
 
   private val context: Application get() = getApplication()
 

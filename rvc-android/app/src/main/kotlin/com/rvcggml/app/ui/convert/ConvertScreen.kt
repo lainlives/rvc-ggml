@@ -205,7 +205,7 @@ fun ConvertScreen(
       ) {
         Switch(checked = viewModel.useGpu, onCheckedChange = { viewModel.useGpu = it })
         Text(
-          if (viewModel.useGpu) "GPU (Vulkan) — falls back to CPU automatically" else "CPU only",
+          if (viewModel.useGpu) "GPU (Vulkan) — experimental on Android (may crash on some drivers)" else "CPU only",
           modifier = Modifier.weight(1f),
         )
       }

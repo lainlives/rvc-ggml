@@ -192,6 +192,7 @@ set(RVC_CORE_SOURCES
     src/rvc/sinegen.cpp
     src/rvc/retrieval.cpp
     src/rvc/pipeline.cpp
+    src/realtime/realtime.cpp
 )
 
 add_library(rvc_core STATIC ${RVC_CORE_SOURCES})

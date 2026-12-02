@@ -14,11 +14,14 @@
 
 #include <cerrno>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <mutex>
 #include <string>
 #include <thread>
 #include <vector>
+
+#include "realtime/realtime.h"
 
 #define RVC_LOG_TAG "rvc-jni"
 #define RVC_LOGI(...) __android_log_print(ANDROID_LOG_INFO, RVC_LOG_TAG, __VA_ARGS__)
@@ -166,6 +169,16 @@ extern "C" jint JNI_OnLoad(JavaVM* vm, void*) {
     // Line-buffer stdout/stderr so progress output reaches the UI promptly.
     std::setvbuf(stdout, nullptr, _IOLBF, 0);
     std::setvbuf(stderr, nullptr, _IOLBF, 0);
+    // Same Vulkan safety switches as the RVC-GGML CLI (see rvc-ggml/src/main.cpp):
+    // the integer dot-product and fp16 paths are disabled unless explicitly
+    // re-enabled, because they produce NaN/zero output or amplified error on some
+    // drivers. Must happen before the Vulkan backend is initialised.
+    if (std::getenv("RVC_VK_ENABLE_INTDOT") == nullptr) {
+        setenv("GGML_VK_DISABLE_INTEGER_DOT_PRODUCT", "1", 1);
+    }
+    if (std::getenv("RVC_VK_ENABLE_F16") == nullptr) {
+        setenv("GGML_VK_DISABLE_F16", "1", 1);
+    }
     return JNI_VERSION_1_6;
 }
 
@@ -192,4 +205,102 @@ extern "C" JNIEXPORT jint JNICALL Java_com_rvcggml_app_native_RvcNative_runTool(
     }
     RVC_LOGE("unknown tool '%s'", name.c_str());
     return 2;
+}
+
+// ---------------------------------------------------------------------------
+// Real-time streaming converter (RvcRealtime.kt)
+//
+// One converter handle keeps every model loaded; the app feeds fixed-size
+// 16 kHz chunks from the capture thread and plays back the returned audio.
+// ---------------------------------------------------------------------------
+
+namespace {
+
+rvc::realtime::RealtimeConverter* as_converter(jlong handle) {
+    return reinterpret_cast<rvc::realtime::RealtimeConverter*>(handle);
+}
+
+}  // namespace
+
+extern "C" JNIEXPORT jlong JNICALL Java_com_rvcggml_app_native_RvcRealtime_nativeCreate(
+    JNIEnv* env, jobject /*thiz*/, jstring voice, jstring hubert, jstring rmvpe, jstring index,
+    jint device, jint pitch, jfloat index_rate, jfloat protect, jfloat rms_mix, jint sid,
+    jboolean auto_pitch, jfloat target_hz, jint context_ms, jint crossfade_ms) {
+    rvc::realtime::RealtimeConfig config;
+    config.voice_path = from_jstring(env, voice);
+    config.hubert_path = from_jstring(env, hubert);
+    config.rmvpe_path = from_jstring(env, rmvpe);
+    config.index_path = from_jstring(env, index);
+    config.device_id = device;
+    config.opt.f0_up_key = pitch;
+    config.opt.index_rate = index_rate;
+    config.opt.protect = protect;
+    config.opt.rms_mix_rate = rms_mix;
+    config.opt.sid = sid;
+    config.opt.proposed_pitch = auto_pitch == JNI_TRUE;
+    config.opt.proposed_pitch_threshold = target_hz;
+    config.opt.verbose = false;
+    config.context_ms = context_ms;
+    config.crossfade_ms = crossfade_ms;
+
+    auto* converter = new (std::nothrow) rvc::realtime::RealtimeConverter();
+    if (converter == nullptr) {
+        RVC_LOGE("realtime: out of memory");
+        return 0;
+    }
+    try {
+        converter->load(config);
+    } catch (const std::exception& e) {
+        RVC_LOGE("realtime: load failed: %s", e.what());
+        delete converter;
+        return 0;
+    }
+    RVC_LOGI("realtime: converter ready (sr=%d)", converter->output_sample_rate());
+    return reinterpret_cast<jlong>(converter);
+}
+
+extern "C" JNIEXPORT jint JNICALL Java_com_rvcggml_app_native_RvcRealtime_nativeSampleRate(
+    JNIEnv* /*env*/, jobject /*thiz*/, jlong handle) {
+    auto* converter = as_converter(handle);
+    return converter != nullptr ? converter->output_sample_rate() : 0;
+}
+
+extern "C" JNIEXPORT jfloatArray JNICALL Java_com_rvcggml_app_native_RvcRealtime_nativeProcess(
+    JNIEnv* env, jobject /*thiz*/, jlong handle, jfloatArray input) {
+    auto* converter = as_converter(handle);
+    if (converter == nullptr || input == nullptr) {
+        return env->NewFloatArray(0);
+    }
+    const jsize count = env->GetArrayLength(input);
+    if (count <= 0) {
+        return env->NewFloatArray(0);
+    }
+    std::vector<float> in(static_cast<size_t>(count));
+    env->GetFloatArrayRegion(input, 0, count, in.data());
+
+    std::vector<float> out;
+    try {
+        converter->process(in.data(), in.size(), out);
+    } catch (const std::exception& e) {
+        RVC_LOGE("realtime: process failed: %s", e.what());
+        return env->NewFloatArray(0);
+    }
+    jfloatArray result = env->NewFloatArray(static_cast<jsize>(out.size()));
+    if (result != nullptr && !out.empty()) {
+        env->SetFloatArrayRegion(result, 0, static_cast<jsize>(out.size()), out.data());
+    }
+    return result;
+}
+
+extern "C" JNIEXPORT void JNICALL Java_com_rvcggml_app_native_RvcRealtime_nativeReset(
+    JNIEnv* /*env*/, jobject /*thiz*/, jlong handle) {
+    auto* converter = as_converter(handle);
+    if (converter != nullptr) {
+        converter->reset();
+    }
+}
+
+extern "C" JNIEXPORT void JNICALL Java_com_rvcggml_app_native_RvcRealtime_nativeDestroy(
+    JNIEnv* /*env*/, jobject /*thiz*/, jlong handle) {
+    delete as_converter(handle);
 }
