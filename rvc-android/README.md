@@ -36,28 +36,25 @@ chunk:
 - The stream is intentionally *not* a foreground service yet: the screen stays on
   while running; a `microphone` FGS is the next step for background/call use.
 
-### Device notes (measured on an Xperia 1 III, Snapdragon 888 / Adreno 660, Android 16)
+### Device notes (measured on an Xperia 1 III, Snapdragon 888 / Adreno 660, Android 16, driver 1.1.128)
 
-- The engine runs end-to-end (capture → convert → playback) on the device, but
-  **CPU inference is ~3 orders of magnitude slower than real time**
-  (~250 s per 0.55 s chunk, ring overruns) — real-time use needs the GPU.
-- **Vulkan**: two separate issues were found, both on the ggml side.
+- **Model exports matter on Android/Vulkan**: the Adreno driver reports
+  `storageBuffer8BitAccess = 0`, but every ggml quantized matmul shader declares
+  `OpCapability Int8` + `StorageBuffer8BitAccess`. Result: **q4_0/q8_0 models fail
+  with `VK_ERROR_UNKNOWN` at pipeline creation**, while **fp16/fp32 exports run
+  fine** (verified end-to-end; ~97x real time for 700 ms chunks vs ~450x on CPU).
+  Export with `--dtype fp16` (or `fp32`) for the GPU and keep quantized models for
+  CPU. RMVPE should stay fp32 (q4_0 degrades pitch extraction too much).
+- Two Vulkan issues were found and diagnosed:
   1. *Fixed* — loading model weights crashed with SIGSEGV at address 0 because
-     ggml trusted a Vulkan 1.2 feature (`bufferDeviceAddress`) on a driver that
-     reports **1.1**; `vkGetBufferDeviceAddress` resolves to NULL there.
-     `rvc-ggml/patches/ggml-vulkan-bda-1.2-only.patch` restricts BDA to real
-     1.2+ devices. Models now load on Vulkan.
-  2. *Open* — `vkCreateComputePipeline` returns `VK_ERROR_UNKNOWN` for ggml's
-     `matmul_q8_0_f32_aligned_s` pipeline on this driver, so inference still
-     cannot run on the GPU. Device limits: push constants 128 B, shared memory
-     32 KB, 1024 invocations, Vulkan 1.1.128. A test probe accepts both
-     vulkan1.1- and vulkan1.2-targeted SPIR-V, so the target version is not the
-     cause; forcing the mat-vec path (`GGML_VK_FORCE_MMVQ=1`) does not avoid it.
+     ggml trusted a Vulkan 1.2 feature (`bufferDeviceAddress`) on a 1.1 driver;
+     `rvc-ggml/patches/ggml-vulkan-bda-1.2-only.patch` restricts BDA to real 1.2+
+     devices.
+  2. *Device limitation* — the 8-bit storage gap above (no patch can fix it).
 - Native stdout/stderr are piped to logcat (`adb logcat -s rvc-native:*`), which
-  is how the pipeline failure above was identified.
-- Until the pipeline issue is resolved the app defaults to the **CPU** backend;
-  `GPU (Vulkan)` is an experimental toggle (it now reports a clean error instead
-  of crashing the process).
+  is how both issues were identified.
+- The app defaults to the **CPU** backend; `GPU (Vulkan)` is an experimental
+  toggle that reports a clean error instead of crashing.
 
 ## Build
 

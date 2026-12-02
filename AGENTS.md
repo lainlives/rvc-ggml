@@ -84,16 +84,21 @@ JAVA_HOME=/usr/lib/jvm/java-25-openjdk ./gradlew assembleDebug   # JDK 17+ works
 - Vulkan is always compiled in. Emulators (gfxstream) expose the host GPU but
   reject ggml's device creation (`ErrorExtensionNotPresent`); `GgmlDevice` and
   `BSRoformer::Initialize` now catch that and fall back to the CPU backend.
-- **Vulkan on Adreno (Xperia 1 III, Android 16)**: the null-pointer crash during model
-  loading is fixed by `rvc-ggml/patches/ggml-vulkan-bda-1.2-only.patch` (buffer
-  device addresses are only used on real Vulkan 1.2+ devices; the Adreno reports
-  1.1). The next blocker is driver-side: `vkCreateComputePipeline` returns
-  `VK_ERROR_UNKNOWN` for ggml's `matmul_q8_0_f32_aligned_s` pipeline, so inference
-  still cannot run on the GPU. Reproduce/log with `adb logcat -s rvc-native:*`
-  (the app pipes native stdout/stderr to logcat). Known device limits: push
-  constants 128 B, shared memory 32 KB, 1024 invocations, Vulkan 1.1.128.
-  SPIR-V target version was ruled out (a probe accepts both 1.1- and 1.2-targeted
-  modules).
+- **Vulkan on Adreno 660 (Xperia 1 III, Android 16, driver 1.1.128)** — two separate
+  findings, both resolved or explained:
+  1. *Fixed*: the model-loading SIGSEGV came from using Vulkan 1.2 buffer device
+     addresses on a 1.1 driver; `patches/ggml-vulkan-bda-1.2-only.patch` restricts
+     BDA to real 1.2+ devices.
+  2. *Device limitation*: **quantized models (q4_0/q8_0/...) cannot run on Vulkan on
+     this device.** Every ggml quantized matmul shader declares `OpCapability Int8`
+     + `StorageBuffer8BitAccess` (verified with spirv-dis across all q4_0/q8_0
+     variants), while the driver reports `storageBuffer8BitAccess = 0`
+     (verified with a feature probe), so `vkCreateComputePipeline` fails with
+     `VK_ERROR_UNKNOWN` (`matmul_q4_0_f32_aligned_m`, `matmul_q8_0_f32_aligned_s`, ...).
+     **fp16/fp32 (unquantized) exports run fine on Vulkan** — verified end-to-end on
+     the device (~97x real time for 700 ms chunks on the Adreno 660, vs ~450x on CPU).
+     Pitch extraction (RMVPE) should stay fp32 per the user's request.
+  Native logs: `adb logcat -s rvc-native:*` (the app pipes native stdout/stderr to logcat).
 - The app therefore defaults to **CPU** everywhere; `GPU (Vulkan)` is an
   experimental toggle that now fails with a clean error instead of crashing.
 - CPU inference on Android is ~3 orders of magnitude slower than real time
